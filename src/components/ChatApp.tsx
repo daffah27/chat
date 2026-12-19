@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { ConversationPreview, Message, Profile } from "@/types/chat";
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatWindow } from "./ChatWindow";
+import { EditGroupMembersModal } from "./EditGroupMembersModal";
 import { NewChatModal } from "./NewChatModal";
 import { NewGroupModal } from "./NewGroupModal";
 
@@ -26,6 +27,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
   const [sending, setSending] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [editGroupOpen, setEditGroupOpen] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [typingByConversation, setTypingByConversation] = useState<Map<string, string>>(
     new Map()
@@ -364,6 +366,20 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           void fetchConversations();
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "conversation_members" },
+        () => {
+          void fetchConversations();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "conversations" },
+        () => {
+          void fetchConversations();
+        }
+      )
       .subscribe();
 
     const presenceChannel = supabase.channel("ngobrol-presence", {
@@ -471,6 +487,36 @@ export function ChatApp({ initialUser }: ChatAppProps) {
     setActiveConversationId(convId as string);
   }
 
+  async function handleAddGroupMember(conversationId: string, memberId: string) {
+    const { error } = await supabase.rpc("add_group_members", {
+      p_conversation_id: conversationId,
+      p_member_ids: [memberId],
+    });
+    if (error) throw error;
+    await fetchConversations();
+  }
+
+  async function handleRemoveGroupMember(conversationId: string, memberId: string) {
+    const { error } = await supabase.rpc("remove_group_member", {
+      p_conversation_id: conversationId,
+      p_member_id: memberId,
+    });
+    if (error) throw error;
+    if (memberId === initialUser.id && activeConvIdRef.current === conversationId) {
+      setActiveConversationId(null);
+    }
+    await fetchConversations();
+  }
+
+  async function handleRenameGroup(conversationId: string, name: string) {
+    const { error } = await supabase.rpc("rename_group_conversation", {
+      p_conversation_id: conversationId,
+      p_name: name,
+    });
+    if (error) throw error;
+    await fetchConversations();
+  }
+
   async function handleSendMessage(content: string) {
     if (!activeConversationId) return;
     setSending(true);
@@ -576,6 +622,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           onTyping={handleTyping}
           onOpenNewChat={() => setNewChatOpen(true)}
           onOpenNewGroup={() => setNewGroupOpen(true)}
+          onEditGroup={() => setEditGroupOpen(true)}
         />
       </div>
 
@@ -593,6 +640,17 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         onlineUserIds={onlineUserIds}
         onClose={() => setNewGroupOpen(false)}
         onCreateGroup={handleCreateGroup}
+      />
+
+      <EditGroupMembersModal
+        open={editGroupOpen}
+        conversation={activeConversation}
+        currentUserId={initialUser.id}
+        onlineUserIds={onlineUserIds}
+        onClose={() => setEditGroupOpen(false)}
+        onAddMember={handleAddGroupMember}
+        onRemoveMember={handleRemoveGroupMember}
+        onRenameGroup={handleRenameGroup}
       />
     </div>
   );

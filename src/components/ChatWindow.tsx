@@ -8,7 +8,9 @@ import {
   Lock,
   MessageCircle,
   Send,
+  Settings2,
   Smile,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -58,6 +60,7 @@ interface ChatWindowProps {
   onTyping: () => void;
   onOpenNewChat: () => void;
   onOpenNewGroup: () => void;
+  onEditGroup: () => void;
 }
 
 export function ChatWindow({
@@ -74,6 +77,7 @@ export function ChatWindow({
   onTyping,
   onOpenNewChat,
   onOpenNewGroup,
+  onEditGroup,
 }: ChatWindowProps) {
   const [draft, setDraft] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -226,6 +230,21 @@ export function ChatWindow({
             </p>
           </div>
         </button>
+
+        {conversation.isGroup && (
+          <button
+            type="button"
+            onClick={() => {
+              setMembersOpen(false);
+              onEditGroup();
+            }}
+            title="Edit grup & anggota"
+            aria-label="Edit grup & anggota"
+            className="h-9 w-9 rounded-full flex items-center justify-center text-[var(--wa-text-muted)] hover:bg-[var(--wa-hover)] hover:text-[var(--wa-text)] transition-colors cursor-pointer shrink-0"
+          >
+            <Settings2 className="w-5 h-5" />
+          </button>
+        )}
       </header>
 
       {/* Popover daftar anggota grup */}
@@ -235,14 +254,27 @@ export function ChatWindow({
             <span className="text-xs font-semibold text-[var(--wa-text)]">
               Anggota Grup ({conversation.members.length})
             </span>
-            <button
-              type="button"
-              onClick={() => setMembersOpen(false)}
-              className="h-6 w-6 rounded-full flex items-center justify-center text-[var(--wa-text-muted)] hover:bg-[var(--wa-hover)] cursor-pointer"
-              aria-label="Tutup daftar anggota"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMembersOpen(false);
+                  onEditGroup();
+                }}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--wa-accent)] hover:bg-[var(--wa-accent)]/15 transition-colors cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => setMembersOpen(false)}
+                className="h-6 w-6 rounded-full flex items-center justify-center text-[var(--wa-text-muted)] hover:bg-[var(--wa-hover)] cursor-pointer"
+                aria-label="Tutup daftar anggota"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <ul className="max-h-60 overflow-y-auto wa-scroll p-2 space-y-1">
             {conversation.members.map((member) => (
