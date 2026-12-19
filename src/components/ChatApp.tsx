@@ -213,33 +213,41 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       // Optimistic: langsung hilangkan badge unread di UI pengguna sekarang
       applyReadReceiptLocally(conversationId, initialUser.id, now);
 
-      const { data: updatedRows, error } = await supabase
-        .from("messages")
-        .update({ read_at: now })
-        .eq("conversation_id", conversationId)
-        .neq("sender_id", initialUser.id)
-        .is("read_at", null)
-        .select("id");
-
-      if (error) {
-        console.error("Gagal menandai pesan sudah dibaca:", error.message);
-        return;
-      }
-
-      // Broadcast ke pengirim agar centang biru langsung berubah instan
-      if (presenceChannelRef.current && (updatedRows?.length ?? 0) > 0) {
-        void presenceChannelRef.current.send({
-          type: "broadcast",
-          event: "read",
-          payload: {
-            conversationId,
-            readerId: initialUser.id,
-            readAt: now,
-          },
+      try {
+        const res = await fetch("/api/messages/read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId }),
         });
+
+        if (!res.ok) {
+          console.error("Gagal menandai pesan sudah dibaca (HTTP", res.status, ")");
+          return;
+        }
+
+        const result = (await res.json()) as {
+          ok?: boolean;
+          readAt?: string;
+          updatedCount?: number;
+        };
+
+        // Broadcast ke pengirim agar centang biru langsung berubah instan
+        if (presenceChannelRef.current && (result.updatedCount ?? 0) > 0) {
+          void presenceChannelRef.current.send({
+            type: "broadcast",
+            event: "read",
+            payload: {
+              conversationId,
+              readerId: initialUser.id,
+              readAt: result.readAt ?? now,
+            },
+          });
+        }
+      } catch (err) {
+        console.error("Gagal menghubungi /api/messages/read:", err);
       }
     },
-    [supabase, initialUser.id, applyReadReceiptLocally]
+    [initialUser.id, applyReadReceiptLocally]
   );
 
   // Pilih percakapan: sinkronkan ref & langsung bersihkan unreadCount sebelum fetch selesai
