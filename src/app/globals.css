@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+:root {
+  --wa-app-bg: #efeae2;
+  --wa-panel: #ffffff;
+  --wa-header: #f0f2f5;
+  --wa-input-bg: #f0f2f5;
+  --wa-border: #e2e8f0;
+  --wa-hover: #f5f6f6;
+  --wa-active: #f0f2f5;
+  --wa-text: #111b21;
+  --wa-text-muted: #667781;
+  --wa-bubble-in: #ffffff;
+  --wa-bubble-out: #d9fdd3;
+  --wa-bubble-meta: #667781;
+  --wa-accent: #00a884;
+  --wa-accent-hover: #008f72;
+  --wa-tick-read: #53bdeb;
+  --wa-date-bg: rgba(255, 255, 255, 0.92);
+  --wa-wallpaper-dot: rgba(17, 27, 33, 0.055);
+}
+
+.dark {
+  --wa-app-bg: #0b141a;
+  --wa-panel: #111b21;
+  --wa-header: #202c33;
+  --wa-input-bg: #2a3942;
+  --wa-border: #222e35;
+  --wa-hover: #202c33;
+  --wa-active: #2a3942;
+  --wa-text: #e9edef;
+  --wa-text-muted: #8696a0;
+  --wa-bubble-in: #202c33;
+  --wa-bubble-out: #005c4b;
+  --wa-bubble-meta: #aebac1;
+  --wa-accent: #00a884;
+  --wa-accent-hover: #06cf9c;
+  --wa-tick-read: #53bdeb;
+  --wa-date-bg: rgba(24, 34, 41, 0.92);
+  --wa-wallpaper-dot: rgba(233, 237, 239, 0.04);
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--wa-panel);
+  color: var(--wa-text);
+  overflow: hidden;
+}
+
+.chat-wallpaper {
+  background-color: var(--wa-app-bg);
+  background-image:
+    radial-gradient(var(--wa-wallpaper-dot) 1.2px, transparent 1.2px),
+    radial-gradient(var(--wa-wallpaper-dot) 1.2px, transparent 1.2px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Custom scrollbar mirip WhatsApp Web */
+.wa-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.wa-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wa-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(134, 150, 160, 0.35);
+  border-radius: 9999px;
+}
+
+.wa-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(134, 150, 160, 0.55);
+}

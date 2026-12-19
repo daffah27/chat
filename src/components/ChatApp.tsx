@@ -1,0 +1,420 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import type { ConversationPreview, Message, Profile } from "@/types/chat";
+import { ChatSidebar } from "./ChatSidebar";
+import { ChatWindow } from "./ChatWindow";
+import { NewChatModal } from "./NewChatModal";
+
+interface ChatAppProps {
+  initialUser: Profile;
+}
+
+export function ChatApp({ initialUser }: ChatAppProps) {
+  const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
+
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [conversations, setConversations] = useState<ConversationPreview[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [typingConversationIds, setTypingConversationIds] = useState<Set<string>>(new Set());
+
+  const activeConvIdRef = useRef<string | null>(null);
+  const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const lastTypingSentRef = useRef<number>(0);
+  const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  // Sinkron tema dark/light dengan localStorage
+  useEffect(() => {
+    const saved = window.localStorage.getItem("ngobrol-theme");
+    const next = saved === "light" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+  }, []);
+
+  function toggleTheme() {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      window.localStorage.setItem("ngobrol-theme", next);
+      document.documentElement.classList.toggle("dark", next === "dark");
+      return next;
+    });
+  }
+
+  // Ambil seluruh daftar percakapan + lawan bicara + pesan terakhir + jumlah belum dibaca
+  const fetchConversations = useCallback(async () => {
+    try {
+      const { data: memberRows, error: memberErr } = await supabase
+        .from("conversation_members")
+        .select("conversation_id")
+        .eq("user_id", initialUser.id);
+
+      if (memberErr || !memberRows || memberRows.length === 0) {
+        setConversations([]);
+        return;
+      }
+
+      const convIds = memberRows.map((row) => row.conversation_id as string);
+
+      const [{ data: convRows }, { data: allMembers }, { data: allMessages }] =
+        await Promise.all([
+          supabase
+            .from("conversations")
+            .select("id, updated_at")
+            .in("id", convIds)
+            .order("updated_at", { ascending: false }),
+          supabase
+            .from("conversation_members")
+            .select("conversation_id, user_id, profiles(*)")
+            .in("conversation_id", convIds)
+            .neq("user_id", initialUser.id),
+          supabase
+            .from("messages")
+            .select("*")
+            .in("conversation_id", convIds)
+            .order("created_at", { ascending: false }),
+        ]);
+
+      const otherUserByConv = new Map<string, Profile>();
+      for (const row of allMembers ?? []) {
+        const profile = row.profiles as unknown as Profile | null;
+        if (profile) {
+          otherUserByConv.set(row.conversation_id as string, profile);
+        }
+      }
+
+      const lastMessageByConv = new Map<string, Message>();
+      const unreadByConv = new Map<string, number>();
+
+      for (const raw of (allMessages ?? []) as Message[]) {
+        if (!lastMessageByConv.has(raw.conversation_id)) {
+          lastMessageByConv.set(raw.conversation_id, raw);
+        }
+        if (raw.sender_id !== initialUser.id && !raw.read_at) {
+          unreadByConv.set(
+            raw.conversation_id,
+            (unreadByConv.get(raw.conversation_id) ?? 0) + 1
+          );
+        }
+      }
+
+      const previews: ConversationPreview[] = [];
+      for (const conv of convRows ?? []) {
+        const otherUser = otherUserByConv.get(conv.id as string);
+        if (!otherUser) continue;
+        previews.push({
+          id: conv.id as string,
+          updated_at: conv.updated_at as string,
+          otherUser,
+          lastMessage: lastMessageByConv.get(conv.id as string) ?? null,
+          unreadCount: unreadByConv.get(conv.id as string) ?? 0,
+        });
+      }
+
+      previews.sort((a, b) => {
+        const tA = new Date(a.lastMessage?.created_at ?? a.updated_at).getTime();
+        const tB = new Date(b.lastMessage?.created_at ?? b.updated_at).getTime();
+        return tB - tA;
+      });
+
+      setConversations(previews);
+    } finally {
+      setLoadingConversations(false);
+    }
+  }, [supabase, initialUser.id]);
+
+  // Tandai semua pesan lawan bicara di percakapan aktif sebagai sudah dibaca
+  const markConversationRead = useCallback(
+    async (conversationId: string) => {
+      const now = new Date().toISOString();
+      await supabase
+        .from("messages")
+        .update({ read_at: now })
+        .eq("conversation_id", conversationId)
+        .neq("sender_id", initialUser.id)
+        .is("read_at", null);
+
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+      );
+    },
+    [supabase, initialUser.id]
+  );
+
+  // Ambil riwayat pesan saat membuka percakapan
+  const fetchMessages = useCallback(
+    async (conversationId: string) => {
+      setLoadingMessages(true);
+      try {
+        const { data } = await supabase
+          .from("messages")
+          .select("*")
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: true });
+
+        setMessages((data ?? []) as Message[]);
+        await markConversationRead(conversationId);
+      } finally {
+        setLoadingMessages(false);
+      }
+    },
+    [supabase, markConversationRead]
+  );
+
+  useEffect(() => {
+    void fetchConversations();
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    if (!activeConversationId) {
+      setMessages([]);
+      return;
+    }
+    void fetchMessages(activeConversationId);
+  }, [activeConversationId, fetchMessages]);
+
+  // Supabase Realtime: pesan baru, status dibaca, online presence, dan typing indicator
+  useEffect(() => {
+    const dbChannel = supabase
+      .channel("ngobrol-db-changes")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const newMsg = payload.new as Message;
+
+          if (newMsg.conversation_id === activeConvIdRef.current) {
+            setMessages((prev) =>
+              prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
+            );
+            if (newMsg.sender_id !== initialUser.id) {
+              void markConversationRead(newMsg.conversation_id);
+            }
+          }
+
+          void fetchConversations();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "messages" },
+        (payload) => {
+          const updated = payload.new as Message;
+          if (updated.conversation_id === activeConvIdRef.current) {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === updated.id ? updated : m))
+            );
+          }
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === updated.conversation_id && c.lastMessage?.id === updated.id
+                ? { ...c, lastMessage: updated }
+                : c
+            )
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "conversation_members" },
+        () => {
+          void fetchConversations();
+        }
+      )
+      .subscribe();
+
+    const presenceChannel = supabase.channel("ngobrol-presence", {
+      config: { presence: { key: initialUser.id } },
+    });
+
+    presenceChannel
+      .on("presence", { event: "sync" }, () => {
+        const state = presenceChannel.presenceState();
+        setOnlineUserIds(new Set(Object.keys(state)));
+      })
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        const convId = payload?.conversationId as string | undefined;
+        const senderId = payload?.senderId as string | undefined;
+        if (!convId || !senderId || senderId === initialUser.id) return;
+
+        setTypingConversationIds((prev) => {
+          const next = new Set(prev);
+          next.add(convId);
+          return next;
+        });
+
+        const existingTimer = typingTimersRef.current.get(convId);
+        if (existingTimer) clearTimeout(existingTimer);
+
+        const timer = setTimeout(() => {
+          setTypingConversationIds((prev) => {
+            const next = new Set(prev);
+            next.delete(convId);
+            return next;
+          });
+          typingTimersRef.current.delete(convId);
+        }, 2500);
+
+        typingTimersRef.current.set(convId, timer);
+      })
+      .subscribe(async (status) => {
+        if (status === "SUBSCRIBED") {
+          await presenceChannel.track({
+            user_id: initialUser.id,
+            online_at: new Date().toISOString(),
+          });
+        }
+      });
+
+    presenceChannelRef.current = presenceChannel;
+
+    return () => {
+      for (const timer of typingTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      typingTimersRef.current.clear();
+      void supabase.removeChannel(dbChannel);
+      void supabase.removeChannel(presenceChannel);
+      presenceChannelRef.current = null;
+    };
+  }, [supabase, initialUser.id, fetchConversations, markConversationRead]);
+
+  async function handleSelectNewUser(user: Profile) {
+    const { data: convId, error } = await supabase.rpc(
+      "get_or_create_direct_conversation",
+      { other_user_id: user.id }
+    );
+
+    if (error || !convId) {
+      throw error ?? new Error("Gagal membuat percakapan");
+    }
+
+    await fetchConversations();
+    setActiveConversationId(convId as string);
+  }
+
+  async function handleSendMessage(content: string) {
+    if (!activeConversationId) return;
+    setSending(true);
+    try {
+      const { data, error } = await supabase
+        .from("messages")
+        .insert({
+          conversation_id: activeConversationId,
+          sender_id: initialUser.id,
+          content,
+        })
+        .select("*")
+        .single();
+
+      if (!error && data) {
+        const inserted = data as Message;
+        setMessages((prev) =>
+          prev.some((m) => m.id === inserted.id) ? prev : [...prev, inserted]
+        );
+        void fetchConversations();
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleTyping() {
+    if (!activeConversationId || !presenceChannelRef.current) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 1200) return;
+    lastTypingSentRef.current = now;
+
+    void presenceChannelRef.current.send({
+      type: "broadcast",
+      event: "typing",
+      payload: {
+        conversationId: activeConversationId,
+        senderId: initialUser.id,
+      },
+    });
+  }
+
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    router.push("/login");
+    router.refresh();
+  }
+
+  const activeConversation =
+    conversations.find((c) => c.id === activeConversationId) ?? null;
+
+  return (
+    <div className="h-[100dvh] w-full flex overflow-hidden bg-[var(--wa-panel)]">
+      {/* Sidebar: tersembunyi di mobile saat sedang membuka room chat */}
+      <div
+        className={`${
+          activeConversationId ? "hidden md:flex" : "flex"
+        } h-full w-full md:w-auto shrink-0`}
+      >
+        <ChatSidebar
+          currentUser={initialUser}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onlineUserIds={onlineUserIds}
+          typingConversationIds={typingConversationIds}
+          theme={theme}
+          loading={loadingConversations}
+          onToggleTheme={toggleTheme}
+          onSelectConversation={setActiveConversationId}
+          onOpenNewChat={() => setNewChatOpen(true)}
+          onLogout={() => void handleLogout()}
+        />
+      </div>
+
+      {/* Chat Window: di mobile tampil penuh saat percakapan dipilih */}
+      <div
+        className={`${
+          activeConversationId ? "flex" : "hidden md:flex"
+        } flex-1 h-full min-w-0`}
+      >
+        <ChatWindow
+          currentUserId={initialUser.id}
+          conversation={activeConversation}
+          messages={messages}
+          loadingMessages={loadingMessages}
+          isOtherOnline={
+            activeConversation
+              ? onlineUserIds.has(activeConversation.otherUser.id)
+              : false
+          }
+          isOtherTyping={
+            activeConversation
+              ? typingConversationIds.has(activeConversation.id)
+              : false
+          }
+          sending={sending}
+          onBack={() => setActiveConversationId(null)}
+          onSendMessage={handleSendMessage}
+          onTyping={handleTyping}
+          onOpenNewChat={() => setNewChatOpen(true)}
+        />
+      </div>
+
+      <NewChatModal
+        open={newChatOpen}
+        currentUserId={initialUser.id}
+        onlineUserIds={onlineUserIds}
+        onClose={() => setNewChatOpen(false)}
+        onSelectUser={handleSelectNewUser}
+      />
+    </div>
+  );
+}
