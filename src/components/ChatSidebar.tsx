@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import {
-  Check,
   CheckCheck,
   LogOut,
   MessageSquarePlus,
@@ -200,12 +199,15 @@ export function ChatSidebar({
                             </span>
                           ) : last ? (
                             <>
-                              {isMine &&
-                                (last.read_at ? (
-                                  <CheckCheck className="w-3.5 h-3.5 text-[var(--wa-tick-read)] shrink-0" />
-                                ) : (
-                                  <Check className="w-3.5 h-3.5 text-[var(--wa-text-muted)] shrink-0" />
-                                ))}
+                              {isMine && (
+                                <CheckCheck
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    last.read_at
+                                      ? "text-[var(--wa-tick-read)]"
+                                      : "text-[var(--wa-text-muted)]"
+                                  }`}
+                                />
+                              )}
                               <p className="text-xs text-[var(--wa-text-muted)] truncate">
                                 {last.content}
                               </p>

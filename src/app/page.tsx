@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ChatApp } from "@/components/ChatApp";
 import { SetupNotice } from "@/components/SetupNotice";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/session";
+import { createServerDbClient, PUBLIC_PROFILE_COLUMNS } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/types/chat";
 
 export const dynamic = "force-dynamic";
@@ -12,30 +14,24 @@ export default async function HomePage() {
     return <SetupNotice />;
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(token);
 
-  if (!user) {
+  if (!session) {
     redirect("/login");
   }
 
+  const supabase = createServerDbClient();
   const { data: profile } = await supabase
     .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
+    .select(PUBLIC_PROFILE_COLUMNS)
+    .eq("id", session.userId)
+    .maybeSingle();
 
-  const initialUser: Profile = (profile as Profile | null) ?? {
-    id: user.id,
-    email: user.email ?? "",
-    username: (user.user_metadata?.username as string | undefined) ?? user.email?.split("@")[0] ?? "user",
-    full_name: (user.user_metadata?.full_name as string | undefined) ?? user.email?.split("@")[0] ?? "Pengguna",
-    avatar_url: (user.user_metadata?.avatar_url as string | undefined) ?? null,
-    bio: null,
-    created_at: new Date().toISOString(),
-  };
+  if (!profile) {
+    redirect("/login");
+  }
 
-  return <ChatApp initialUser={initialUser} />;
+  return <ChatApp initialUser={profile as Profile} />;
 }

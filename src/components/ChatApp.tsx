@@ -77,7 +77,9 @@ export function ChatApp({ initialUser }: ChatAppProps) {
             .order("updated_at", { ascending: false }),
           supabase
             .from("conversation_members")
-            .select("conversation_id, user_id, profiles(*)")
+            .select(
+              "conversation_id, user_id, profiles(id, email, username, full_name, avatar_url, bio, created_at)"
+            )
             .in("conversation_id", convIds)
             .neq("user_id", initialUser.id),
           supabase
@@ -294,7 +296,10 @@ export function ChatApp({ initialUser }: ChatAppProps) {
   async function handleSelectNewUser(user: Profile) {
     const { data: convId, error } = await supabase.rpc(
       "get_or_create_direct_conversation",
-      { other_user_id: user.id }
+      {
+        p_current_user_id: initialUser.id,
+        p_other_user_id: user.id,
+      }
     );
 
     if (error || !convId) {
@@ -348,7 +353,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
   }
 
   async function handleLogout() {
-    await supabase.auth.signOut();
+    await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
   }

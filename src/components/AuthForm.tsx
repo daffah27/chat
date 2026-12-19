@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageCircle } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 
 interface AuthFormProps {
   mode: "login" | "register";
@@ -15,77 +14,47 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const isRegister = mode === "register";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setNotice(null);
     setLoading(true);
 
     try {
-      const supabase = createClient();
-
-      if (isRegister) {
-        const cleanUsername = username
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9_]/g, "");
-
-        if (cleanUsername.length < 3) {
-          setError("Username minimal 3 karakter (huruf kecil, angka, atau underscore).");
-          setLoading(false);
-          return;
-        }
-
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            data: {
-              full_name: fullName.trim(),
-              username: cleanUsername,
-            },
-          },
-        });
-
-        if (signUpError) {
-          setError(signUpError.message);
-          return;
-        }
-
-        if (data.session) {
-          router.push("/");
-          router.refresh();
-          return;
-        }
-
-        setNotice(
-          "Akun berhasil dibuat! Cek email Anda untuk verifikasi sebelum login, atau matikan 'Confirm email' di Supabase Auth."
-        );
-      } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-
-        if (signInError) {
-          if (signInError.message.toLowerCase().includes("invalid login credentials")) {
-            setError("Email atau password salah. Silakan cek kembali.");
-          } else {
-            setError(signInError.message);
+      const endpoint = isRegister ? "/api/auth/register" : "/api/auth/login";
+      const payload = isRegister
+        ? {
+            fullName: fullName.trim(),
+            username: username.trim().toLowerCase(),
+            email: email.trim().toLowerCase(),
+            password,
           }
-          return;
-        }
+        : {
+            identifier: identifier.trim().toLowerCase(),
+            password,
+          };
 
-        router.push("/");
-        router.refresh();
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await res.json()) as { error?: string };
+
+      if (!res.ok) {
+        setError(data.error ?? "Gagal memproses permintaan. Silakan coba lagi.");
+        return;
       }
+
+      router.push("/");
+      router.refresh();
     } catch {
       setError("Terjadi kesalahan koneksi. Coba lagi beberapa saat.");
     } finally {
@@ -103,13 +72,13 @@ export function AuthForm({ mode }: AuthFormProps) {
           <h1 className="text-2xl font-bold tracking-tight">Ngobrol</h1>
           <p className="text-sm text-[#8696a0] mt-1">
             {isRegister
-              ? "Buat akun untuk mulai chat secara realtime"
-              : "Masuk ke akun Anda untuk melanjutkan percakapan"}
+              ? "Buat akun gratis & langsung masuk tanpa konfirmasi email"
+              : "Masuk dengan email atau username untuk mulai chat"}
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {isRegister && (
+          {isRegister ? (
             <>
               <div>
                 <label htmlFor="fullName" className="block text-xs font-medium text-[#aebac1] mb-1.5">
@@ -142,24 +111,40 @@ export function AuthForm({ mode }: AuthFormProps) {
                   className="w-full rounded-xl bg-[#2a3942] border border-[#32434d] px-3.5 py-2.5 text-sm text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:border-[#00a884] transition-colors"
                 />
               </div>
-            </>
-          )}
 
-          <div>
-            <label htmlFor="email" className="block text-xs font-medium text-[#aebac1] mb-1.5">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@email.com"
-              className="w-full rounded-xl bg-[#2a3942] border border-[#32434d] px-3.5 py-2.5 text-sm text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:border-[#00a884] transition-colors"
-            />
-          </div>
+              <div>
+                <label htmlFor="email" className="block text-xs font-medium text-[#aebac1] mb-1.5">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="nama@email.com"
+                  className="w-full rounded-xl bg-[#2a3942] border border-[#32434d] px-3.5 py-2.5 text-sm text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:border-[#00a884] transition-colors"
+                />
+              </div>
+            </>
+          ) : (
+            <div>
+              <label htmlFor="identifier" className="block text-xs font-medium text-[#aebac1] mb-1.5">
+                Email atau Username
+              </label>
+              <input
+                id="identifier"
+                type="text"
+                required
+                autoComplete="username"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="nama@email.com atau budi_s"
+                className="w-full rounded-xl bg-[#2a3942] border border-[#32434d] px-3.5 py-2.5 text-sm text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:border-[#00a884] transition-colors"
+              />
+            </div>
+          )}
 
           <div>
             <label htmlFor="password" className="block text-xs font-medium text-[#aebac1] mb-1.5">
@@ -184,19 +169,13 @@ export function AuthForm({ mode }: AuthFormProps) {
             </div>
           )}
 
-          {notice && (
-            <div className="rounded-xl bg-[#00a884]/15 border border-[#00a884]/35 px-3.5 py-2.5 text-xs text-[#6ee7c7]">
-              {notice}
-            </div>
-          )}
-
           <button
             type="submit"
             disabled={loading}
             className="w-full rounded-xl bg-[#00a884] hover:bg-[#06cf9c] disabled:opacity-60 text-[#0b141a] font-semibold py-2.5 text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            {isRegister ? "Daftar Sekarang" : "Masuk"}
+            {isRegister ? "Daftar & Langsung Masuk" : "Masuk"}
           </button>
         </form>
 

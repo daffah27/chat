@@ -38,7 +38,7 @@ export function NewChatModal({
         const supabase = createClient();
         let req = supabase
           .from("profiles")
-          .select("*")
+          .select("id, email, username, full_name, avatar_url, bio, created_at")
           .neq("id", currentUserId)
           .order("full_name", { ascending: true })
           .limit(30);

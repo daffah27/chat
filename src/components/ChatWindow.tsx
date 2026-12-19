@@ -3,7 +3,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  Check,
   CheckCheck,
   Loader2,
   Lock,
@@ -228,12 +227,15 @@ export function ChatWindow({
                       </p>
                       <span className="float-right -mt-3.5 ml-2 flex items-center gap-0.5 text-[10px] text-[var(--wa-bubble-meta)] select-none">
                         {formatTime(msg.created_at)}
-                        {isMine &&
-                          (msg.read_at ? (
-                            <CheckCheck className="w-3.5 h-3.5 text-[var(--wa-tick-read)]" />
-                          ) : (
-                            <Check className="w-3.5 h-3.5 text-[var(--wa-bubble-meta)]" />
-                          ))}
+                        {isMine && (
+                          <CheckCheck
+                            className={`w-3.5 h-3.5 ${
+                              msg.read_at
+                                ? "text-[var(--wa-tick-read)]"
+                                : "text-[var(--wa-bubble-meta)]"
+                            }`}
+                          />
+                        )}
                       </span>
                     </div>
                   </div>
