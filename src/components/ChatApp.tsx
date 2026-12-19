@@ -112,16 +112,22 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         }
       }
 
+      const activeId = activeConvIdRef.current;
+      const isTabVisible =
+        typeof document !== "undefined" && document.visibilityState === "visible";
+
       const previews: ConversationPreview[] = [];
       for (const conv of convRows ?? []) {
         const otherUser = otherUserByConv.get(conv.id as string);
         if (!otherUser) continue;
+        const convId = conv.id as string;
         previews.push({
-          id: conv.id as string,
+          id: convId,
           updated_at: conv.updated_at as string,
           otherUser,
-          lastMessage: lastMessageByConv.get(conv.id as string) ?? null,
-          unreadCount: unreadByConv.get(conv.id as string) ?? 0,
+          lastMessage: lastMessageByConv.get(convId) ?? null,
+          unreadCount:
+            convId === activeId && isTabVisible ? 0 : (unreadByConv.get(convId) ?? 0),
         });
       }
 
@@ -137,25 +143,80 @@ export function ChatApp({ initialUser }: ChatAppProps) {
     }
   }, [supabase, initialUser.id]);
 
+  // Helper: terapkan read_at pada state lokal untuk semua pesan lawan bicara di percakapan tertentu
+  const applyReadReceiptLocally = useCallback(
+    (conversationId: string, readerId: string, readAt: string) => {
+      if (activeConvIdRef.current === conversationId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.conversation_id === conversationId &&
+            m.sender_id !== readerId &&
+            !m.read_at
+              ? { ...m, read_at: readAt }
+              : m
+          )
+        );
+      }
+
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          const updatedLast =
+            c.lastMessage &&
+            c.lastMessage.sender_id !== readerId &&
+            !c.lastMessage.read_at
+              ? { ...c.lastMessage, read_at: readAt }
+              : c.lastMessage;
+          return {
+            ...c,
+            lastMessage: updatedLast,
+            unreadCount: readerId === initialUser.id ? 0 : c.unreadCount,
+          };
+        })
+      );
+    },
+    [initialUser.id]
+  );
+
   // Tandai semua pesan lawan bicara di percakapan aktif sebagai sudah dibaca
   const markConversationRead = useCallback(
     async (conversationId: string) => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+
       const now = new Date().toISOString();
-      await supabase
+      const { error } = await supabase
         .from("messages")
         .update({ read_at: now })
         .eq("conversation_id", conversationId)
         .neq("sender_id", initialUser.id)
         .is("read_at", null);
 
-      setConversations((prev) =>
-        prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
-      );
+      if (error) return;
+
+      applyReadReceiptLocally(conversationId, initialUser.id, now);
+
+      // Kirim broadcast realtime agar centang biru di pengirim berubah instan
+      if (presenceChannelRef.current) {
+        void presenceChannelRef.current.send({
+          type: "broadcast",
+          event: "read",
+          payload: {
+            conversationId,
+            readerId: initialUser.id,
+            readAt: now,
+          },
+        });
+      }
     },
-    [supabase, initialUser.id]
+    [supabase, initialUser.id, applyReadReceiptLocally]
   );
 
-  // Ambil riwayat pesan saat membuka percakapan
+  // Ambil riwayat pesan saat membuka percakapan (dengan guard anti race-condition)
   const fetchMessages = useCallback(
     async (conversationId: string) => {
       setLoadingMessages(true);
@@ -166,14 +227,45 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           .eq("conversation_id", conversationId)
           .order("created_at", { ascending: true });
 
-        setMessages((data ?? []) as Message[]);
-        await markConversationRead(conversationId);
+        if (activeConvIdRef.current !== conversationId) return;
+
+        const fetched = (data ?? []) as Message[];
+        setMessages(fetched);
+
+        const hasUnread = fetched.some(
+          (m) => m.sender_id !== initialUser.id && !m.read_at
+        );
+        if (hasUnread) {
+          await markConversationRead(conversationId);
+        } else {
+          setConversations((prev) =>
+            prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+          );
+        }
       } finally {
-        setLoadingMessages(false);
+        if (activeConvIdRef.current === conversationId) {
+          setLoadingMessages(false);
+        }
       }
     },
-    [supabase, markConversationRead]
+    [supabase, initialUser.id, markConversationRead]
   );
+
+  // Tandai dibaca saat user kembali ke tab atau fokus jendela browser
+  useEffect(() => {
+    function handleVisibilityOrFocus() {
+      if (document.visibilityState === "visible" && activeConvIdRef.current) {
+        void markConversationRead(activeConvIdRef.current);
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+    };
+  }, [markConversationRead]);
 
   useEffect(() => {
     void fetchConversations();
@@ -202,7 +294,10 @@ export function ChatApp({ initialUser }: ChatAppProps) {
               prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
             );
             if (newMsg.sender_id !== initialUser.id) {
-              void markConversationRead(newMsg.conversation_id);
+              void markConversationRead(newMsg.conversation_id).then(() => {
+                void fetchConversations();
+              });
+              return;
             }
           }
 
@@ -216,15 +311,32 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           const updated = payload.new as Message;
           if (updated.conversation_id === activeConvIdRef.current) {
             setMessages((prev) =>
-              prev.map((m) => (m.id === updated.id ? updated : m))
+              prev.map((m) =>
+                m.id === updated.id
+                  ? { ...m, ...updated, read_at: updated.read_at ?? m.read_at }
+                  : m
+              )
             );
           }
           setConversations((prev) =>
-            prev.map((c) =>
-              c.id === updated.conversation_id && c.lastMessage?.id === updated.id
-                ? { ...c, lastMessage: updated }
-                : c
-            )
+            prev.map((c) => {
+              if (c.id !== updated.conversation_id) return c;
+              const isLast = c.lastMessage?.id === updated.id;
+              return {
+                ...c,
+                lastMessage: isLast
+                  ? {
+                      ...c.lastMessage!,
+                      ...updated,
+                      read_at: updated.read_at ?? c.lastMessage!.read_at,
+                    }
+                  : c.lastMessage,
+                unreadCount:
+                  updated.sender_id !== initialUser.id && updated.read_at
+                    ? Math.max(0, c.unreadCount - 1)
+                    : c.unreadCount,
+              };
+            })
           );
         }
       )
@@ -245,6 +357,13 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       .on("presence", { event: "sync" }, () => {
         const state = presenceChannel.presenceState();
         setOnlineUserIds(new Set(Object.keys(state)));
+      })
+      .on("broadcast", { event: "read" }, ({ payload }) => {
+        const convId = payload?.conversationId as string | undefined;
+        const readerId = payload?.readerId as string | undefined;
+        const readAt = payload?.readAt as string | undefined;
+        if (!convId || !readerId || !readAt) return;
+        applyReadReceiptLocally(convId, readerId, readAt);
       })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         const convId = payload?.conversationId as string | undefined;
@@ -291,7 +410,13 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       void supabase.removeChannel(presenceChannel);
       presenceChannelRef.current = null;
     };
-  }, [supabase, initialUser.id, fetchConversations, markConversationRead]);
+  }, [
+    supabase,
+    initialUser.id,
+    fetchConversations,
+    markConversationRead,
+    applyReadReceiptLocally,
+  ]);
 
   async function handleSelectNewUser(user: Profile) {
     const { data: convId, error } = await supabase.rpc(
