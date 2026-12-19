@@ -7,6 +7,7 @@ import type { ConversationPreview, Message, Profile } from "@/types/chat";
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatWindow } from "./ChatWindow";
 import { EditGroupMembersModal } from "./EditGroupMembersModal";
+import { EditProfileModal } from "./EditProfileModal";
 import { NewChatModal } from "./NewChatModal";
 import { NewGroupModal } from "./NewGroupModal";
 
@@ -18,6 +19,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
+  const [currentUser, setCurrentUser] = useState<Profile>(initialUser);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [conversations, setConversations] = useState<ConversationPreview[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(true);
@@ -28,6 +30,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [editGroupOpen, setEditGroupOpen] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [typingByConversation, setTypingByConversation] = useState<Map<string, string>>(
     new Map()
@@ -549,7 +552,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
     if (now - lastTypingSentRef.current < 1200) return;
     lastTypingSentRef.current = now;
 
-    const firstName = initialUser.full_name.trim().split(/\s+/)[0] || initialUser.username;
+    const firstName = currentUser.full_name.trim().split(/\s+/)[0] || currentUser.username;
     void presenceChannelRef.current.send({
       type: "broadcast",
       event: "typing",
@@ -559,6 +562,16 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         senderName: firstName,
       },
     });
+  }
+
+  function handleProfileUpdated(updated: Profile) {
+    setCurrentUser(updated);
+    setConversations((prev) =>
+      prev.map((c) => ({
+        ...c,
+        members: c.members.map((m) => (m.id === updated.id ? updated : m)),
+      }))
+    );
   }
 
   async function handleLogout() {
@@ -579,7 +592,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         } h-full w-full md:w-auto shrink-0`}
       >
         <ChatSidebar
-          currentUser={initialUser}
+          currentUser={currentUser}
           conversations={conversations}
           activeConversationId={activeConversationId}
           onlineUserIds={onlineUserIds}
@@ -590,6 +603,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           onSelectConversation={setActiveConversationId}
           onOpenNewChat={() => setNewChatOpen(true)}
           onOpenNewGroup={() => setNewGroupOpen(true)}
+          onOpenEditProfile={() => setEditProfileOpen(true)}
           onLogout={() => void handleLogout()}
         />
       </div>
@@ -645,12 +659,19 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       <EditGroupMembersModal
         open={editGroupOpen}
         conversation={activeConversation}
-        currentUserId={initialUser.id}
+        currentUserId={currentUser.id}
         onlineUserIds={onlineUserIds}
         onClose={() => setEditGroupOpen(false)}
         onAddMember={handleAddGroupMember}
         onRemoveMember={handleRemoveGroupMember}
         onRenameGroup={handleRenameGroup}
+      />
+
+      <EditProfileModal
+        open={editProfileOpen}
+        user={currentUser}
+        onClose={() => setEditProfileOpen(false)}
+        onUpdated={handleProfileUpdated}
       />
     </div>
   );

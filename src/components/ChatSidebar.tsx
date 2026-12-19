@@ -26,6 +26,7 @@ interface ChatSidebarProps {
   onSelectConversation: (conversationId: string) => void;
   onOpenNewChat: () => void;
   onOpenNewGroup: () => void;
+  onOpenEditProfile: () => void;
   onLogout: () => void;
 }
 
@@ -41,6 +42,7 @@ export function ChatSidebar({
   onSelectConversation,
   onOpenNewChat,
   onOpenNewGroup,
+  onOpenEditProfile,
   onLogout,
 }: ChatSidebarProps) {
   const [search, setSearch] = useState("");
@@ -70,8 +72,13 @@ export function ChatSidebar({
   return (
     <aside className="flex flex-col h-full w-full md:w-[340px] lg:w-[380px] shrink-0 bg-[var(--wa-panel)] border-r border-[var(--wa-border)]">
       {/* Header profil */}
-      <header className="h-16 px-4 bg-[var(--wa-header)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-16 px-3 bg-[var(--wa-header)] flex items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenEditProfile}
+          title="Edit profil"
+          className="flex items-center gap-3 min-w-0 flex-1 rounded-xl px-1.5 py-1.5 hover:bg-[var(--wa-hover)] transition-colors text-left cursor-pointer"
+        >
           <Avatar name={currentUser.full_name} avatarUrl={currentUser.avatar_url} size="sm" />
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--wa-text)] truncate">
@@ -81,7 +88,7 @@ export function ChatSidebar({
               @{currentUser.username}
             </p>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-0.5 shrink-0">
           <button
