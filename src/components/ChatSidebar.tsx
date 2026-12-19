@@ -8,6 +8,7 @@ import {
   Moon,
   Search,
   Sun,
+  Users,
 } from "lucide-react";
 import type { ConversationPreview, Profile } from "@/types/chat";
 import { formatConversationTime } from "@/lib/format";
@@ -18,12 +19,13 @@ interface ChatSidebarProps {
   conversations: ConversationPreview[];
   activeConversationId: string | null;
   onlineUserIds: Set<string>;
-  typingConversationIds: Set<string>;
+  typingByConversation: Map<string, string>;
   theme: "dark" | "light";
   loading: boolean;
   onToggleTheme: () => void;
   onSelectConversation: (conversationId: string) => void;
   onOpenNewChat: () => void;
+  onOpenNewGroup: () => void;
   onLogout: () => void;
 }
 
@@ -32,12 +34,13 @@ export function ChatSidebar({
   conversations,
   activeConversationId,
   onlineUserIds,
-  typingConversationIds,
+  typingByConversation,
   theme,
   loading,
   onToggleTheme,
   onSelectConversation,
   onOpenNewChat,
+  onOpenNewGroup,
   onLogout,
 }: ChatSidebarProps) {
   const [search, setSearch] = useState("");
@@ -45,12 +48,24 @@ export function ChatSidebar({
   const filtered = conversations.filter((conv) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
+    const title = conv.isGroup
+      ? (conv.groupName ?? "Grup")
+      : (conv.otherUser?.full_name ?? "");
+    const username = conv.otherUser?.username ?? "";
     return (
-      conv.otherUser.full_name.toLowerCase().includes(q) ||
-      conv.otherUser.username.toLowerCase().includes(q) ||
+      title.toLowerCase().includes(q) ||
+      username.toLowerCase().includes(q) ||
       (conv.lastMessage?.content.toLowerCase().includes(q) ?? false)
     );
   });
+
+  function getSenderPrefix(conv: ConversationPreview, senderId: string): string {
+    if (!conv.isGroup) return "";
+    if (senderId === currentUser.id) return "Anda: ";
+    const sender = conv.members.find((m) => m.id === senderId);
+    const firstName = sender?.full_name.trim().split(/\s+/)[0] ?? "Seseorang";
+    return `${firstName}: `;
+  }
 
   return (
     <aside className="flex flex-col h-full w-full md:w-[340px] lg:w-[380px] shrink-0 bg-[var(--wa-panel)] border-r border-[var(--wa-border)]">
@@ -68,7 +83,17 @@ export function ChatSidebar({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenNewGroup}
+            title="Buat grup baru"
+            aria-label="Buat grup baru"
+            className="h-9 w-9 rounded-full flex items-center justify-center text-[var(--wa-text-muted)] hover:bg-[var(--wa-hover)] hover:text-[var(--wa-text)] transition-colors cursor-pointer"
+          >
+            <Users className="w-5 h-5" />
+          </button>
+
           <button
             type="button"
             onClick={onOpenNewChat}
@@ -109,7 +134,7 @@ export function ChatSidebar({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari atau mulai chat baru"
+            placeholder="Cari chat atau grup..."
             className="w-full bg-transparent text-sm text-[var(--wa-text)] placeholder-[var(--wa-text-muted)] focus:outline-none"
           />
         </div>
@@ -137,23 +162,39 @@ export function ChatSidebar({
             <p className="text-xs text-[var(--wa-text-muted)] mt-1 mb-4">
               {search.trim()
                 ? "Coba kata kunci lain atau mulai chat baru."
-                : "Klik tombol di bawah untuk mencari kontak dan mulai ngobrol."}
+                : "Mulai chat pribadi atau buat grup bersama teman Anda."}
             </p>
-            <button
-              type="button"
-              onClick={onOpenNewChat}
-              className="inline-flex items-center gap-2 rounded-full bg-[var(--wa-accent)] hover:bg-[var(--wa-accent-hover)] text-[#0b141a] font-semibold text-xs px-4 py-2 transition-colors cursor-pointer"
-            >
-              <MessageSquarePlus className="w-4 h-4" />
-              Mulai Chat Baru
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenNewChat}
+                className="inline-flex items-center gap-2 rounded-full bg-[var(--wa-accent)] hover:bg-[var(--wa-accent-hover)] text-[#0b141a] font-semibold text-xs px-4 py-2 transition-colors cursor-pointer"
+              >
+                <MessageSquarePlus className="w-4 h-4" />
+                Chat Baru
+              </button>
+              <button
+                type="button"
+                onClick={onOpenNewGroup}
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--wa-border)] bg-[var(--wa-header)] hover:bg-[var(--wa-hover)] text-[var(--wa-text)] font-medium text-xs px-4 py-2 transition-colors cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-[var(--wa-accent)]" />
+                Buat Grup
+              </button>
+            </div>
           </div>
         ) : (
           <ul>
             {filtered.map((conv) => {
               const isActive = conv.id === activeConversationId;
-              const isOnline = onlineUserIds.has(conv.otherUser.id);
-              const isTyping = typingConversationIds.has(conv.id);
+              const title = conv.isGroup
+                ? (conv.groupName ?? "Grup")
+                : (conv.otherUser?.full_name ?? "Pengguna");
+              const isOnline =
+                !conv.isGroup && conv.otherUser
+                  ? onlineUserIds.has(conv.otherUser.id)
+                  : false;
+              const typerName = typingByConversation.get(conv.id);
               const last = conv.lastMessage;
               const isMine = last?.sender_id === currentUser.id;
 
@@ -166,17 +207,23 @@ export function ChatSidebar({
                       isActive ? "bg-[var(--wa-active)]" : "hover:bg-[var(--wa-hover)]"
                     }`}
                   >
-                    <Avatar
-                      name={conv.otherUser.full_name}
-                      avatarUrl={conv.otherUser.avatar_url}
-                      size="lg"
-                      online={isOnline}
-                    />
+                    {conv.isGroup ? (
+                      <div className="h-12 w-12 rounded-full bg-[var(--wa-accent)]/20 border border-[var(--wa-accent)]/35 flex items-center justify-center text-[var(--wa-accent)] shrink-0">
+                        <Users className="w-6 h-6" />
+                      </div>
+                    ) : (
+                      <Avatar
+                        name={title}
+                        avatarUrl={conv.otherUser?.avatar_url}
+                        size="lg"
+                        online={isOnline}
+                      />
+                    )}
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="text-[15px] font-medium text-[var(--wa-text)] truncate">
-                          {conv.otherUser.full_name}
+                          {title}
                         </p>
                         {last && (
                           <span
@@ -193,9 +240,11 @@ export function ChatSidebar({
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         <div className="flex items-center gap-1 min-w-0 flex-1">
-                          {isTyping ? (
+                          {typerName ? (
                             <span className="text-xs text-[var(--wa-accent)] font-medium truncate">
-                              sedang mengetik...
+                              {conv.isGroup
+                                ? `${typerName} sedang mengetik...`
+                                : "sedang mengetik..."}
                             </span>
                           ) : last ? (
                             <>
@@ -209,12 +258,15 @@ export function ChatSidebar({
                                 />
                               )}
                               <p className="text-xs text-[var(--wa-text-muted)] truncate">
+                                {getSenderPrefix(conv, last.sender_id)}
                                 {last.content}
                               </p>
                             </>
                           ) : (
                             <p className="text-xs italic text-[var(--wa-text-muted)] truncate">
-                              Belum ada pesan
+                              {conv.isGroup
+                                ? `${conv.members.length} anggota`
+                                : "Belum ada pesan"}
                             </p>
                           )}
                         </div>

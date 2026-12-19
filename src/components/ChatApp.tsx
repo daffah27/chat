@@ -7,6 +7,7 @@ import type { ConversationPreview, Message, Profile } from "@/types/chat";
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatWindow } from "./ChatWindow";
 import { NewChatModal } from "./NewChatModal";
+import { NewGroupModal } from "./NewGroupModal";
 
 interface ChatAppProps {
   initialUser: Profile;
@@ -24,8 +25,11 @@ export function ChatApp({ initialUser }: ChatAppProps) {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
-  const [typingConversationIds, setTypingConversationIds] = useState<Set<string>>(new Set());
+  const [typingByConversation, setTypingByConversation] = useState<Map<string, string>>(
+    new Map()
+  );
 
   const activeConvIdRef = useRef<string | null>(null);
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -72,7 +76,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         await Promise.all([
           supabase
             .from("conversations")
-            .select("id, updated_at")
+            .select("id, updated_at, is_group, name, avatar_url")
             .in("id", convIds)
             .order("updated_at", { ascending: false }),
           supabase
@@ -80,8 +84,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
             .select(
               "conversation_id, user_id, profiles(id, email, username, full_name, avatar_url, bio, created_at)"
             )
-            .in("conversation_id", convIds)
-            .neq("user_id", initialUser.id),
+            .in("conversation_id", convIds),
           supabase
             .from("messages")
             .select("*")
@@ -89,12 +92,16 @@ export function ChatApp({ initialUser }: ChatAppProps) {
             .order("created_at", { ascending: false }),
         ]);
 
-      const otherUserByConv = new Map<string, Profile>();
+      const membersByConv = new Map<string, Profile[]>();
       for (const row of allMembers ?? []) {
         const profile = row.profiles as unknown as Profile | null;
-        if (profile) {
-          otherUserByConv.set(row.conversation_id as string, profile);
+        if (!profile) continue;
+        const cid = row.conversation_id as string;
+        const list = membersByConv.get(cid) ?? [];
+        if (!list.some((m) => m.id === profile.id)) {
+          list.push(profile);
         }
+        membersByConv.set(cid, list);
       }
 
       const lastMessageByConv = new Map<string, Message>();
@@ -118,13 +125,23 @@ export function ChatApp({ initialUser }: ChatAppProps) {
 
       const previews: ConversationPreview[] = [];
       for (const conv of convRows ?? []) {
-        const otherUser = otherUserByConv.get(conv.id as string);
-        if (!otherUser) continue;
         const convId = conv.id as string;
+        const members = membersByConv.get(convId) ?? [];
+        const isGroup = Boolean(conv.is_group);
+        const otherUser = isGroup
+          ? null
+          : (members.find((m) => m.id !== initialUser.id) ?? null);
+
+        if (!isGroup && !otherUser) continue;
+
         previews.push({
           id: convId,
           updated_at: conv.updated_at as string,
+          isGroup,
+          groupName: (conv.name as string | null) ?? null,
+          groupAvatarUrl: (conv.avatar_url as string | null) ?? null,
           otherUser,
+          members,
           lastMessage: lastMessageByConv.get(convId) ?? null,
           unreadCount:
             convId === activeId && isTabVisible ? 0 : (unreadByConv.get(convId) ?? 0),
@@ -368,11 +385,12 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         const convId = payload?.conversationId as string | undefined;
         const senderId = payload?.senderId as string | undefined;
+        const senderName = (payload?.senderName as string | undefined) ?? "Seseorang";
         if (!convId || !senderId || senderId === initialUser.id) return;
 
-        setTypingConversationIds((prev) => {
-          const next = new Set(prev);
-          next.add(convId);
+        setTypingByConversation((prev) => {
+          const next = new Map(prev);
+          next.set(convId, senderName);
           return next;
         });
 
@@ -380,8 +398,8 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         if (existingTimer) clearTimeout(existingTimer);
 
         const timer = setTimeout(() => {
-          setTypingConversationIds((prev) => {
-            const next = new Set(prev);
+          setTypingByConversation((prev) => {
+            const next = new Map(prev);
             next.delete(convId);
             return next;
           });
@@ -435,6 +453,24 @@ export function ChatApp({ initialUser }: ChatAppProps) {
     setActiveConversationId(convId as string);
   }
 
+  async function handleCreateGroup(name: string, memberIds: string[]) {
+    const { data: convId, error } = await supabase.rpc(
+      "create_group_conversation",
+      {
+        p_creator_id: initialUser.id,
+        p_name: name,
+        p_member_ids: memberIds,
+      }
+    );
+
+    if (error || !convId) {
+      throw error ?? new Error("Gagal membuat grup");
+    }
+
+    await fetchConversations();
+    setActiveConversationId(convId as string);
+  }
+
   async function handleSendMessage(content: string) {
     if (!activeConversationId) return;
     setSending(true);
@@ -467,12 +503,14 @@ export function ChatApp({ initialUser }: ChatAppProps) {
     if (now - lastTypingSentRef.current < 1200) return;
     lastTypingSentRef.current = now;
 
+    const firstName = initialUser.full_name.trim().split(/\s+/)[0] || initialUser.username;
     void presenceChannelRef.current.send({
       type: "broadcast",
       event: "typing",
       payload: {
         conversationId: activeConversationId,
         senderId: initialUser.id,
+        senderName: firstName,
       },
     });
   }
@@ -499,12 +537,13 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           conversations={conversations}
           activeConversationId={activeConversationId}
           onlineUserIds={onlineUserIds}
-          typingConversationIds={typingConversationIds}
+          typingByConversation={typingByConversation}
           theme={theme}
           loading={loadingConversations}
           onToggleTheme={toggleTheme}
           onSelectConversation={setActiveConversationId}
           onOpenNewChat={() => setNewChatOpen(true)}
+          onOpenNewGroup={() => setNewGroupOpen(true)}
           onLogout={() => void handleLogout()}
         />
       </div>
@@ -521,20 +560,22 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           messages={messages}
           loadingMessages={loadingMessages}
           isOtherOnline={
-            activeConversation
+            activeConversation && !activeConversation.isGroup && activeConversation.otherUser
               ? onlineUserIds.has(activeConversation.otherUser.id)
               : false
           }
-          isOtherTyping={
+          typingSenderName={
             activeConversation
-              ? typingConversationIds.has(activeConversation.id)
-              : false
+              ? (typingByConversation.get(activeConversation.id) ?? null)
+              : null
           }
+          onlineUserIds={onlineUserIds}
           sending={sending}
           onBack={() => setActiveConversationId(null)}
           onSendMessage={handleSendMessage}
           onTyping={handleTyping}
           onOpenNewChat={() => setNewChatOpen(true)}
+          onOpenNewGroup={() => setNewGroupOpen(true)}
         />
       </div>
 
@@ -544,6 +585,14 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         onlineUserIds={onlineUserIds}
         onClose={() => setNewChatOpen(false)}
         onSelectUser={handleSelectNewUser}
+      />
+
+      <NewGroupModal
+        open={newGroupOpen}
+        currentUserId={initialUser.id}
+        onlineUserIds={onlineUserIds}
+        onClose={() => setNewGroupOpen(false)}
+        onCreateGroup={handleCreateGroup}
       />
     </div>
   );

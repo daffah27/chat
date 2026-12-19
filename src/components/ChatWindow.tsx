@@ -9,9 +9,16 @@ import {
   MessageCircle,
   Send,
   Smile,
+  Users,
+  X,
 } from "lucide-react";
 import type { ConversationPreview, Message } from "@/types/chat";
-import { formatDateSeparator, formatTime, getDateKey } from "@/lib/format";
+import {
+  formatDateSeparator,
+  formatTime,
+  getDateKey,
+  getSenderTextColor,
+} from "@/lib/format";
 import { Avatar } from "./Avatar";
 
 const QUICK_EMOJIS = [
@@ -43,12 +50,14 @@ interface ChatWindowProps {
   messages: Message[];
   loadingMessages: boolean;
   isOtherOnline: boolean;
-  isOtherTyping: boolean;
+  typingSenderName: string | null;
+  onlineUserIds: Set<string>;
   sending: boolean;
   onBack: () => void;
   onSendMessage: (content: string) => Promise<void>;
   onTyping: () => void;
   onOpenNewChat: () => void;
+  onOpenNewGroup: () => void;
 }
 
 export function ChatWindow({
@@ -57,15 +66,18 @@ export function ChatWindow({
   messages,
   loadingMessages,
   isOtherOnline,
-  isOtherTyping,
+  typingSenderName,
+  onlineUserIds,
   sending,
   onBack,
   onSendMessage,
   onTyping,
   onOpenNewChat,
+  onOpenNewGroup,
 }: ChatWindowProps) {
   const [draft, setDraft] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -75,6 +87,7 @@ export function ChatWindow({
 
   useEffect(() => {
     setEmojiOpen(false);
+    setMembersOpen(false);
     inputRef.current?.focus();
   }, [conversation?.id]);
 
@@ -88,22 +101,42 @@ export function ChatWindow({
           Ngobrol Web
         </h2>
         <p className="text-sm text-[var(--wa-text-muted)] max-w-sm mt-2 leading-relaxed">
-          Pilih percakapan di sebelah kiri atau mulai chat baru dengan teman Anda secara realtime.
+          Pilih percakapan di sebelah kiri, mulai chat pribadi, atau buat grup baru untuk ngobrol ramai-ramai.
         </p>
-        <button
-          type="button"
-          onClick={onOpenNewChat}
-          className="mt-6 rounded-full bg-[var(--wa-accent)] hover:bg-[var(--wa-accent-hover)] text-[#0b141a] font-semibold text-sm px-5 py-2.5 transition-colors cursor-pointer"
-        >
-          Mulai Chat Baru
-        </button>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenNewChat}
+            className="rounded-full bg-[var(--wa-accent)] hover:bg-[var(--wa-accent-hover)] text-[#0b141a] font-semibold text-sm px-5 py-2.5 transition-colors cursor-pointer"
+          >
+            Mulai Chat Baru
+          </button>
+          <button
+            type="button"
+            onClick={onOpenNewGroup}
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--wa-border)] bg-[var(--wa-header)] hover:bg-[var(--wa-hover)] text-[var(--wa-text)] font-medium text-sm px-5 py-2.5 transition-colors cursor-pointer"
+          >
+            <Users className="w-4 h-4 text-[var(--wa-accent)]" />
+            Buat Grup
+          </button>
+        </div>
         <p className="mt-10 flex items-center gap-1.5 text-xs text-[var(--wa-text-muted)]">
           <Lock className="w-3.5 h-3.5" />
-          Tersimpan aman dengan Supabase Row Level Security
+          Sinkron realtime lewat Supabase
         </p>
       </section>
     );
   }
+
+  const title = conversation.isGroup
+    ? (conversation.groupName ?? "Grup")
+    : (conversation.otherUser?.full_name ?? "Pengguna");
+
+  const memberNameList = conversation.isGroup
+    ? conversation.members
+        .map((m) => (m.id === currentUserId ? "Anda" : m.full_name.split(/\s+/)[0]))
+        .join(", ")
+    : "";
 
   async function submitMessage() {
     const trimmed = draft.trim();
@@ -136,8 +169,8 @@ export function ChatWindow({
   }
 
   return (
-    <section className="flex flex-1 flex-col h-full min-w-0">
-      {/* Header lawan bicara */}
+    <section className="relative flex flex-1 flex-col h-full min-w-0">
+      {/* Header lawan bicara / grup */}
       <header className="h-16 px-3 sm:px-4 bg-[var(--wa-header)] border-b border-[var(--wa-border)] flex items-center gap-3 shrink-0">
         <button
           type="button"
@@ -148,35 +181,104 @@ export function ChatWindow({
           <ArrowLeft className="w-5 h-5" />
         </button>
 
-        <Avatar
-          name={conversation.otherUser.full_name}
-          avatarUrl={conversation.otherUser.avatar_url}
-          size="md"
-          online={isOtherOnline}
-        />
+        <button
+          type="button"
+          onClick={() => conversation.isGroup && setMembersOpen((prev) => !prev)}
+          className={`flex items-center gap-3 min-w-0 flex-1 text-left ${
+            conversation.isGroup ? "cursor-pointer" : "cursor-default"
+          }`}
+        >
+          {conversation.isGroup ? (
+            <div className="h-11 w-11 rounded-full bg-[var(--wa-accent)]/20 border border-[var(--wa-accent)]/35 flex items-center justify-center text-[var(--wa-accent)] shrink-0">
+              <Users className="w-5 h-5" />
+            </div>
+          ) : (
+            <Avatar
+              name={title}
+              avatarUrl={conversation.otherUser?.avatar_url}
+              size="md"
+              online={isOtherOnline}
+            />
+          )}
 
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold text-[var(--wa-text)] truncate">
-            {conversation.otherUser.full_name}
-          </p>
-          <p className="text-xs truncate">
-            {isOtherTyping ? (
-              <span className="text-[var(--wa-accent)] font-medium">sedang mengetik...</span>
-            ) : isOtherOnline ? (
-              <span className="text-[var(--wa-accent)]">online</span>
-            ) : (
-              <span className="text-[var(--wa-text-muted)]">
-                @{conversation.otherUser.username}
-              </span>
-            )}
-          </p>
-        </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[15px] font-semibold text-[var(--wa-text)] truncate">
+              {title}
+            </p>
+            <p className="text-xs truncate">
+              {typingSenderName ? (
+                <span className="text-[var(--wa-accent)] font-medium">
+                  {conversation.isGroup
+                    ? `${typingSenderName} sedang mengetik...`
+                    : "sedang mengetik..."}
+                </span>
+              ) : conversation.isGroup ? (
+                <span className="text-[var(--wa-text-muted)]">
+                  {conversation.members.length} anggota · {memberNameList}
+                </span>
+              ) : isOtherOnline ? (
+                <span className="text-[var(--wa-accent)]">online</span>
+              ) : (
+                <span className="text-[var(--wa-text-muted)]">
+                  @{conversation.otherUser?.username}
+                </span>
+              )}
+            </p>
+          </div>
+        </button>
       </header>
+
+      {/* Popover daftar anggota grup */}
+      {conversation.isGroup && membersOpen && (
+        <div className="absolute top-16 left-3 right-3 sm:left-4 sm:right-auto sm:w-80 z-30 mt-2 rounded-2xl border border-[var(--wa-border)] bg-[var(--wa-panel)] shadow-2xl overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-[var(--wa-header)] border-b border-[var(--wa-border)]">
+            <span className="text-xs font-semibold text-[var(--wa-text)]">
+              Anggota Grup ({conversation.members.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setMembersOpen(false)}
+              className="h-6 w-6 rounded-full flex items-center justify-center text-[var(--wa-text-muted)] hover:bg-[var(--wa-hover)] cursor-pointer"
+              aria-label="Tutup daftar anggota"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <ul className="max-h-60 overflow-y-auto wa-scroll p-2 space-y-1">
+            {conversation.members.map((member) => (
+              <li
+                key={member.id}
+                className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl"
+              >
+                <Avatar
+                  name={member.full_name}
+                  avatarUrl={member.avatar_url}
+                  size="sm"
+                  online={onlineUserIds.has(member.id)}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-[var(--wa-text)] truncate">
+                    {member.id === currentUserId
+                      ? `${member.full_name} (Anda)`
+                      : member.full_name}
+                  </p>
+                  <p className="text-[11px] text-[var(--wa-text-muted)] truncate">
+                    @{member.username}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Area pesan */}
       <div
         className="flex-1 overflow-y-auto wa-scroll chat-wallpaper px-3 sm:px-6 lg:px-14 py-4"
-        onClick={() => emojiOpen && setEmojiOpen(false)}
+        onClick={() => {
+          if (emojiOpen) setEmojiOpen(false);
+          if (membersOpen) setMembersOpen(false);
+        }}
       >
         {loadingMessages ? (
           <div className="flex items-center justify-center h-full gap-2 text-sm text-[var(--wa-text-muted)]">
@@ -186,7 +288,9 @@ export function ChatWindow({
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-4">
             <span className="rounded-xl bg-[var(--wa-date-bg)] px-4 py-2 text-xs text-[var(--wa-text-muted)] shadow-sm">
-              Belum ada pesan dengan {conversation.otherUser.full_name}. Sapa duluan yuk!
+              {conversation.isGroup
+                ? `Grup "${title}" siap digunakan. Mulai obrolan pertama yuk!`
+                : `Belum ada pesan dengan ${title}. Sapa duluan yuk!`}
             </span>
           </div>
         ) : (
@@ -197,6 +301,10 @@ export function ChatWindow({
               const showDate =
                 !prev || getDateKey(prev.created_at) !== getDateKey(msg.created_at);
               const isFirstInGroup = !prev || prev.sender_id !== msg.sender_id || showDate;
+              const senderProfile =
+                conversation.isGroup && !isMine
+                  ? conversation.members.find((m) => m.id === msg.sender_id)
+                  : null;
 
               return (
                 <React.Fragment key={msg.id}>
@@ -222,6 +330,16 @@ export function ChatWindow({
                             (isFirstInGroup ? "rounded-tl-none" : "")
                       }`}
                     >
+                      {conversation.isGroup && !isMine && isFirstInGroup && senderProfile && (
+                        <p
+                          className={`text-[11px] font-semibold mb-0.5 ${getSenderTextColor(
+                            senderProfile.id
+                          )}`}
+                        >
+                          {senderProfile.full_name}
+                        </p>
+                      )}
+
                       <p className="text-[14px] leading-relaxed whitespace-pre-wrap pr-12">
                         {msg.content}
                       </p>

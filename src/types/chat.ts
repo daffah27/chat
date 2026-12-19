@@ -20,7 +20,11 @@ export interface Message {
 export interface ConversationPreview {
   id: string;
   updated_at: string;
-  otherUser: Profile;
+  isGroup: boolean;
+  groupName: string | null;
+  groupAvatarUrl: string | null;
+  otherUser: Profile | null;
+  members: Profile[];
   lastMessage: Message | null;
   unreadCount: number;
 }

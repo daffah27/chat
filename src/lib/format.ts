@@ -100,3 +100,22 @@ export function getAvatarColor(seed: string): string {
   }
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
+
+const SENDER_TEXT_COLORS = [
+  "text-emerald-400",
+  "text-sky-400",
+  "text-amber-400",
+  "text-rose-400",
+  "text-violet-400",
+  "text-cyan-400",
+  "text-teal-400",
+  "text-orange-400",
+];
+
+export function getSenderTextColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 37 + seed.charCodeAt(i)) | 0;
+  }
+  return SENDER_TEXT_COLORS[Math.abs(hash) % SENDER_TEXT_COLORS.length];
+}
