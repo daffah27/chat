@@ -327,7 +327,6 @@ export function ChatApp({ initialUser }: ChatAppProps) {
     void fetchMessages(activeConversationId);
   }, [activeConversationId, fetchMessages]);
 
-  // Supabase Realtime: pesan baru, status dibaca, online presence, dan typing indicator
   useEffect(() => {
     const dbChannel = supabase
       .channel("ngobrol-db-changes")

@@ -154,7 +154,7 @@ export function ChatWindow({
         </div>
         <p className="mt-10 flex items-center gap-1.5 text-xs text-[var(--wa-text-muted)]">
           <Lock className="w-3.5 h-3.5" />
-          Sinkron realtime lewat Supabase
+          Sinkron realtime
         </p>
       </section>
     );

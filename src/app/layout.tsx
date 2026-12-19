@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     default: "Chat — Pesan Realtime",
     template: "%s | Chat",
   },
-  description: "Aplikasi chat pribadi & grup mirip WhatsApp berbasis Next.js dan Supabase Realtime.",
+  description: "Aplikasi chat pribadi & grup mirip WhatsApp berbasis Next.js dan Database Realtime.",
   applicationName: "Chat",
   manifest: "/manifest.webmanifest",
   icons: {

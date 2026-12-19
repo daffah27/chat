@@ -10,7 +10,7 @@ export function SetupNotice() {
             <Database className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Hubungkan Supabase dulu</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Hubungkan Database dulu</h1>
             <p className="text-sm text-[#8696a0]">
               Aplikasi chat Ngobrol sudah siap dipakai, tinggal hubungkan database gratisnya.
             </p>

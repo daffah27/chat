@@ -7,7 +7,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
-      { error: "Supabase belum dikonfigurasi." },
+      { error: "Database belum dikonfigurasi." },
       { status: 500 }
     );
   }

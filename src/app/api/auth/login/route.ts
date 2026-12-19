@@ -7,7 +7,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
-      { error: "Supabase belum dikonfigurasi." },
+      { error: "Database belum dikonfigurasi." },
       { status: 500 }
     );
   }
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Gagal terhubung ke database. Pastikan supabase/schema_custom_auth.sql sudah dijalankan.",
+            "Gagal terhubung ke database. Pastikan database/schema_custom_auth.sql sudah dijalankan.",
         },
         { status: 500 }
       );

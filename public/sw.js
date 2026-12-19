@@ -1,5 +1,4 @@
 // Minimal Service Worker untuk mendukung instalasi PWA tanpa mengganggu
-// koneksi Supabase Realtime atau cache data chat dinamis.
 const CACHE_NAME = "chat-pwa-v1";
 
 self.addEventListener("install", (event) => {
