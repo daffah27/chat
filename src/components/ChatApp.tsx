@@ -125,8 +125,6 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       }
 
       const activeId = activeConvIdRef.current;
-      const isTabVisible =
-        typeof document !== "undefined" && document.visibilityState === "visible";
 
       const previews: ConversationPreview[] = [];
       for (const conv of convRows ?? []) {
@@ -148,8 +146,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           otherUser,
           members,
           lastMessage: lastMessageByConv.get(convId) ?? null,
-          unreadCount:
-            convId === activeId && isTabVisible ? 0 : (unreadByConv.get(convId) ?? 0),
+          unreadCount: convId === activeId ? 0 : (unreadByConv.get(convId) ?? 0),
         });
       }
 
@@ -202,8 +199,9 @@ export function ChatApp({ initialUser }: ChatAppProps) {
 
   // Tandai semua pesan lawan bicara di percakapan aktif sebagai sudah dibaca
   const markConversationRead = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, force = false) => {
       if (
+        !force &&
         typeof document !== "undefined" &&
         document.visibilityState !== "visible"
       ) {
@@ -211,19 +209,25 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       }
 
       const now = new Date().toISOString();
-      const { error } = await supabase
+
+      // Optimistic: langsung hilangkan badge unread di UI pengguna sekarang
+      applyReadReceiptLocally(conversationId, initialUser.id, now);
+
+      const { data: updatedRows, error } = await supabase
         .from("messages")
         .update({ read_at: now })
         .eq("conversation_id", conversationId)
         .neq("sender_id", initialUser.id)
-        .is("read_at", null);
+        .is("read_at", null)
+        .select("id");
 
-      if (error) return;
+      if (error) {
+        console.error("Gagal menandai pesan sudah dibaca:", error.message);
+        return;
+      }
 
-      applyReadReceiptLocally(conversationId, initialUser.id, now);
-
-      // Kirim broadcast realtime agar centang biru di pengirim berubah instan
-      if (presenceChannelRef.current) {
+      // Broadcast ke pengirim agar centang biru langsung berubah instan
+      if (presenceChannelRef.current && (updatedRows?.length ?? 0) > 0) {
         void presenceChannelRef.current.send({
           type: "broadcast",
           event: "read",
@@ -236,6 +240,19 @@ export function ChatApp({ initialUser }: ChatAppProps) {
       }
     },
     [supabase, initialUser.id, applyReadReceiptLocally]
+  );
+
+  // Pilih percakapan: sinkronkan ref & langsung bersihkan unreadCount sebelum fetch selesai
+  const handleSelectConversation = useCallback(
+    (conversationId: string) => {
+      activeConvIdRef.current = conversationId;
+      setActiveConversationId(conversationId);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+      );
+      void markConversationRead(conversationId, true);
+    },
+    [markConversationRead]
   );
 
   // Ambil riwayat pesan saat membuka percakapan (dengan guard anti race-condition)
@@ -254,11 +271,12 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         const fetched = (data ?? []) as Message[];
         setMessages(fetched);
 
+        // Selalu paksa sinkron status baca saat user benar-benar membuka room
         const hasUnread = fetched.some(
           (m) => m.sender_id !== initialUser.id && !m.read_at
         );
         if (hasUnread) {
-          await markConversationRead(conversationId);
+          await markConversationRead(conversationId, true);
         } else {
           setConversations((prev) =>
             prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
@@ -539,6 +557,25 @@ export function ChatApp({ initialUser }: ChatAppProps) {
         setMessages((prev) =>
           prev.some((m) => m.id === inserted.id) ? prev : [...prev, inserted]
         );
+        setConversations((prev) => {
+          const updated = prev.map((c) =>
+            c.id === activeConversationId
+              ? {
+                  ...c,
+                  updated_at: inserted.created_at,
+                  lastMessage: inserted,
+                  unreadCount: 0,
+                }
+              : c
+          );
+          updated.sort((a, b) => {
+            const tA = new Date(a.lastMessage?.created_at ?? a.updated_at).getTime();
+            const tB = new Date(b.lastMessage?.created_at ?? b.updated_at).getTime();
+            return tB - tA;
+          });
+          return updated;
+        });
+        void markConversationRead(activeConversationId, true);
         void fetchConversations();
       }
     } finally {
@@ -600,7 +637,7 @@ export function ChatApp({ initialUser }: ChatAppProps) {
           theme={theme}
           loading={loadingConversations}
           onToggleTheme={toggleTheme}
-          onSelectConversation={setActiveConversationId}
+          onSelectConversation={handleSelectConversation}
           onOpenNewChat={() => setNewChatOpen(true)}
           onOpenNewGroup={() => setNewGroupOpen(true)}
           onOpenEditProfile={() => setEditProfileOpen(true)}

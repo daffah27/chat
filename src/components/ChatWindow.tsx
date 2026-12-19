@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCheck,
@@ -82,17 +82,45 @@ export function ChatWindow({
   const [draft, setDraft] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const shouldInstantScrollRef = useRef(true);
+  const prevConvIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, conversation?.id]);
+  // Setiap ganti percakapan, tandai agar scroll langsung lompat ke bawah (tanpa animasi dari atas)
+  useLayoutEffect(() => {
+    if (prevConvIdRef.current !== (conversation?.id ?? null)) {
+      shouldInstantScrollRef.current = true;
+      prevConvIdRef.current = conversation?.id ?? null;
+    }
+  }, [conversation?.id]);
+
+  // Saat pesan selesai dimuat: langsung lompat ke pesan terbaru.
+  // Saat ada pesan baru masuk di room yang sama: scroll halus ke bawah.
+  useLayoutEffect(() => {
+    if (loadingMessages) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    if (shouldInstantScrollRef.current) {
+      container.scrollTop = container.scrollHeight;
+      shouldInstantScrollRef.current = false;
+      requestAnimationFrame(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop =
+            scrollContainerRef.current.scrollHeight;
+        }
+      });
+    } else {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages.length, loadingMessages, conversation?.id]);
 
   useEffect(() => {
     setEmojiOpen(false);
     setMembersOpen(false);
-    inputRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
   }, [conversation?.id]);
 
   if (!conversation) {
@@ -306,6 +334,7 @@ export function ChatWindow({
 
       {/* Area pesan */}
       <div
+        ref={scrollContainerRef}
         className="flex-1 overflow-y-auto wa-scroll chat-wallpaper px-3 sm:px-6 lg:px-14 py-4"
         onClick={() => {
           if (emojiOpen) setEmojiOpen(false);
