@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06cf9c" />
+      <stop offset="100%" stop-color="#008f72" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <path
+    d="M116 140C116 106.863 142.863 80 176 80H336C369.137 80 396 106.863 396 140V272C396 305.137 369.137 332 336 332H224L138 398C129.8 404.3 118 398.4 118 388V330.8C116.7 325.9 116 320.7 116 315.4V140Z"
+    fill="#ffffff"
+  />
+  <text
+    x="256"
+    y="236"
+    text-anchor="middle"
+    font-family="Inter, Arial, Helvetica, sans-serif"
+    font-size="88"
+    font-weight="900"
+    letter-spacing="4"
+    fill="#008f72"
+  >
+    CHAT
+  </text>
+</svg>
