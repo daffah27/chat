@@ -32,31 +32,31 @@ export function NewGroupModal({
   useEffect(() => {
     if (!open) return;
 
+    const normalized = query.trim().replace(/^@/, "").toLowerCase();
+    if (!normalized) {
+      setUsers([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     let cancelled = false;
     async function loadUsers() {
       setLoading(true);
       setError(null);
       try {
         const supabase = createClient();
-        let req = supabase
+        const { data, error: fetchError } = await supabase
           .from("profiles")
           .select("id, email, username, full_name, avatar_url, bio, created_at")
           .neq("id", currentUserId)
-          .order("full_name", { ascending: true })
-          .limit(40);
+          .eq("username", normalized)
+          .limit(1);
 
-        const trimmed = query.trim();
-        if (trimmed) {
-          req = req.or(
-            `full_name.ilike.%${trimmed}%,username.ilike.%${trimmed}%,email.ilike.%${trimmed}%`
-          );
-        }
-
-        const { data, error: fetchError } = await req;
         if (cancelled) return;
 
         if (fetchError) {
-          setError("Gagal memuat daftar pengguna.");
+          setError("Gagal mencari pengguna.");
           return;
         }
 
@@ -66,7 +66,7 @@ export function NewGroupModal({
       }
     }
 
-    const timer = setTimeout(loadUsers, 180);
+    const timer = setTimeout(loadUsers, 220);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -192,7 +192,7 @@ export function NewGroupModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari anggota untuk ditambahkan..."
+              placeholder="Masukkan username persis (contoh: budi_s)"
               className="w-full bg-transparent text-sm text-[var(--wa-text)] placeholder-[var(--wa-text-muted)] focus:outline-none"
             />
           </div>
@@ -212,9 +212,9 @@ export function NewGroupModal({
             </div>
           ) : users.length === 0 ? (
             <div className="text-center py-10 px-4 text-sm text-[var(--wa-text-muted)]">
-              {query.trim()
-                ? "Tidak ada pengguna yang cocok."
-                : "Belum ada pengguna lain yang terdaftar."}
+              {query.trim().replace(/^@/, "")
+                ? `Username @${query.trim().replace(/^@/, "").toLowerCase()} tidak ditemukan.`
+                : "Ketik username lengkap (persis) untuk menambahkan anggota."}
             </div>
           ) : (
             <ul className="space-y-1">

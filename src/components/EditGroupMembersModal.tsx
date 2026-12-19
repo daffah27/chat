@@ -57,28 +57,27 @@ export function EditGroupMembersModal({
   useEffect(() => {
     if (!open || !conversation) return;
 
+    const normalized = query.trim().replace(/^@/, "").toLowerCase();
+    if (!normalized) {
+      setCandidates([]);
+      setLoadingCandidates(false);
+      return;
+    }
+
     let cancelled = false;
     async function loadCandidates() {
       setLoadingCandidates(true);
       try {
         const supabase = createClient();
-        let req = supabase
+        const { data, error: fetchError } = await supabase
           .from("profiles")
           .select("id, email, username, full_name, avatar_url, bio, created_at")
-          .order("full_name", { ascending: true })
-          .limit(40);
+          .eq("username", normalized)
+          .limit(1);
 
-        const trimmed = query.trim();
-        if (trimmed) {
-          req = req.or(
-            `full_name.ilike.%${trimmed}%,username.ilike.%${trimmed}%,email.ilike.%${trimmed}%`
-          );
-        }
-
-        const { data, error: fetchError } = await req;
         if (cancelled) return;
         if (fetchError) {
-          setError("Gagal memuat daftar pengguna.");
+          setError("Gagal mencari pengguna.");
           return;
         }
 
@@ -88,7 +87,7 @@ export function EditGroupMembersModal({
       }
     }
 
-    const timer = setTimeout(loadCandidates, 180);
+    const timer = setTimeout(loadCandidates, 220);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -290,7 +289,7 @@ export function EditGroupMembersModal({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari nama atau username..."
+                placeholder="Masukkan username persis (contoh: budi_s)"
                 className="w-full bg-transparent text-sm text-[var(--wa-text)] placeholder-[var(--wa-text-muted)] focus:outline-none"
               />
             </div>
@@ -302,9 +301,11 @@ export function EditGroupMembersModal({
               </div>
             ) : nonMembers.length === 0 ? (
               <p className="text-xs text-[var(--wa-text-muted)] text-center py-5">
-                {query.trim()
-                  ? "Tidak ada pengguna lain yang cocok."
-                  : "Semua pengguna sudah bergabung di grup ini."}
+                {!query.trim().replace(/^@/, "")
+                  ? "Ketik username lengkap (persis) untuk menambahkan anggota."
+                  : candidates.length > 0
+                    ? "Pengguna tersebut sudah ada di dalam grup."
+                    : `Username @${query.trim().replace(/^@/, "").toLowerCase()} tidak ditemukan.`}
               </p>
             ) : (
               <ul className="space-y-1">
